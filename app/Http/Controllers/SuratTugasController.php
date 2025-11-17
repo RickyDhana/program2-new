@@ -28,272 +28,154 @@ class SuratTugasController extends Controller
 
     public function create()
     {
-        $surat = new SuratTugas(); // biar tidak null di view
         return view('surat_tugas.detail', [
-            'surat' => $surat,
+            'surat' => new SuratTugas(),
             'role' => Auth::user()->role ?? null,
             'peneraTugas' => collect()
         ]);
     }
 
     public function store(Request $request)
-{
-    $validated = $request->validate([
-        'nomor_pesanan' => 'required|string|max:100',
-        'tanggal' => 'nullable|date',
-        'nomor_kt' => 'nullable|string|max:100',
-        'uraian_pekerjaan' => 'nullable|string|max:250',
-        'rencana_jam_orang' => 'nullable|string|max:100',
-        'rencana_mulai' => 'nullable|date',
-        'rencana_selesai' => 'nullable|date',
-    ]);
+    {
+        // Simpan surat tugas
+        $surat = SuratTugas::create([
+            'nomor_pesanan'     => $request->nomor_pesanan,
+            'tanggal'           => now(),
+            'nomor_kt'          => $request->nomor_kt,
+            'uraian_pekerjaan'  => $request->uraian_pekerjaan,
+            'rencana_jam_orang' => $request->rencana_jam_orang,
+            'rencana_mulai'     => $request->rencana_mulai,
+            'rencana_selesai'   => $request->rencana_selesai,
+            'kabiro_kalibrasi'  => Auth::user()->nama,
+        ]);
 
-    $dataToSave = array_merge($validated, [
-    'kabiro_kalibrasi' => $request->user()->nama ?? 'Dwi Adi',
-    'status' => 'Draft',
-    'tanggal' => $request->tanggal ?? now(),
-    ]);
-
-    $surat = SuratTugas::create($dataToSave);
-
-    // Simpan daftar penera (jika dipilih)
-    if ($request->filled('penera')) {
-    // Mapping nama -> NIP
-    $nipMap = [
-        'Pak Candra' => '105184526',
-        'Pak Rizqi'  => '022106772',
-        'Pak Rino'   => '221017000',
-    ];
-
-    foreach ($request->input('penera') as $p) {
-        // Normalisasi nama agar format seragam (misal "penera rino" jadi "Pak Rino")
-        $nama = strtolower(trim($p));
-        if (str_contains($nama, 'candra')) {
-            $namaPenera = 'Pak Candra';
-        } elseif (str_contains($nama, 'rizqi') || str_contains($nama, 'rizky')) {
-            $namaPenera = 'Pak Rizqi';
-        } elseif (str_contains($nama, 'rino')) {
-            $namaPenera = 'Pak Rino';
-        } else {
-            $namaPenera = $p;
+        // Simpan penera (bebas)
+        if ($request->has('penera')) {
+            foreach ($request->penera as $p) {
+                if (!empty($p['nama_penera'])) {
+                    PeneraTugas::create([
+                        'surat_tugas_id' => $surat->id,
+                        'nama_penera'    => $p['nama_penera'],
+                        'nip'            => $p['nip'] ?? null,
+                    ]);
+                }
+            }
         }
 
-        $surat->peneras()->create([
-            'nama_penera' => $namaPenera,
-            'nip' => $nipMap[$namaPenera] ?? '-', // otomatis isi NIP sesuai nama
-        ]);
-        }
+        return redirect()->route('surat_tugas.show', $surat->id)
+    ->with('msg', 'Surat tugas berhasil dibuat.');
     }
 
-    return redirect()->route('dashboard')->with('msg', '✅ Surat tugas berhasil dibuat.');
-}
-
-public function show($id)
-{
-    $surat = SuratTugas::with('peneras')->findOrFail($id);
-    $role = Auth::user()->role ?? null;
-    $user = Auth::user();
-
-    // Normalisasi nama login agar cocok dengan database
-    $namaLogin = strtolower(trim($user->nama));
-    if (str_contains($namaLogin, 'rino')) {
-        $namaPenera = 'Pak Rino';
-    } elseif (str_contains($namaLogin, 'rizqi') || str_contains($namaLogin, 'rizky')) {
-        $namaPenera = 'Pak Rizqi';
-    } elseif (str_contains($namaLogin, 'candra')) {
-        $namaPenera = 'Pak Candra';
-    } else {
-        $namaPenera = $user->nama; // fallback
-    }
-
-    // Cek data penera dari relasi surat_tugas
-    $peneraTugas = $surat->peneras;
-    $peneraUser = $peneraTugas->where('nama_penera', $namaPenera)->first();
-
-    // Jika belum ada data penera, buat instance kosong (biar view gak error)
-    if (!$peneraUser) {
-        $peneraUser = new \App\Models\PeneraTugas([
-            'nama_penera' => $namaPenera,
-            'nip' => match($namaPenera) {
-                'Pak Candra' => '105184526',
-                'Pak Rizqi'  => '022106772',
-                'Pak Rino'   => '221017000',
-                default => '-',
-            },
+    public function show($id)
+    {
+        $surat = SuratTugas::with('peneras')->findOrFail($id);
+        return view('surat_tugas.detail', [
+            'surat' => $surat,
+            'role' => Auth::user()->role ?? null,
+            'peneraTugas' => $surat->peneras
         ]);
     }
-
-    return view('surat_tugas.detail', compact('surat', 'role', 'peneraTugas', 'peneraUser'));
-}
-
 
     public function edit($id)
     {
         $surat = SuratTugas::with('peneras')->findOrFail($id);
-        $role = Auth::user()->role ?? null;
-        $peneraTugas = $surat->peneras;
-
-        return view('surat_tugas.detail', compact('surat', 'role', 'peneraTugas'));
+        return view('surat_tugas.detail', [
+            'surat' => $surat,
+            'role' => Auth::user()->role ?? null,
+            'peneraTugas' => $surat->peneras
+        ]);
     }
 
     public function update(Request $request, $id)
 {
     $surat = SuratTugas::findOrFail($id);
 
-    $validated = $request->validate([
-        'nomor_pesanan' => 'required|string|max:100',
-        'tanggal' => 'nullable|date',
-        'nomor_kt' => 'nullable|string|max:100',
-        'uraian_pekerjaan' => 'nullable|string|max:250',
-        'rencana_jam_orang' => 'nullable|string|max:100',
-        'rencana_mulai' => 'nullable|date',
-        'rencana_selesai' => 'nullable|date',
+    // Update seluruh field yang sama dengan store()
+    $surat->update([
+        'nomor_pesanan'     => $request->nomor_pesanan,
+        'tanggal'           => $request->tanggal,
+        'nomor_kt'          => $request->nomor_kt,
+        'uraian_pekerjaan'  => $request->uraian_pekerjaan,
+        'rencana_jam_orang' => $request->rencana_jam_orang,
+        'rencana_mulai'     => $request->rencana_mulai,
+        'rencana_selesai'   => $request->rencana_selesai,
+        'kabiro_kalibrasi'  => $surat->kabiro_kalibrasi, // jangan diubah
     ]);
 
-    $surat->update($validated);
+    // Reset penera lama
+    PeneraTugas::where('surat_tugas_id', $surat->id)->delete();
 
-    // Update daftar penera (hapus lama dulu)
-    $surat->peneras()->delete();
-    if ($request->filled('penera')) {
-        foreach ($request->input('penera') as $p) {
-            $surat->peneras()->create([
-                'nama_penera' => $p,
-            ]);
-        }
-    }
-
-    return redirect()->route('surat_tugas.show', $surat->id)
-        ->with('msg', '✅ Data surat tugas berhasil diperbarui.');
-}
-
-   public function realisasiUpdate(Request $request, $id)
-{
-    $surat = SuratTugas::findOrFail($id);
-    $user = Auth::user();
-
-    // 🧩 Normalisasi nama penera
-    $nama = strtolower(trim($user->nama));
-    if (str_contains($nama, 'rino')) {
-        $namaPenera = 'Pak Rino';
-    } elseif (str_contains($nama, 'rizqi') || str_contains($nama, 'rizky')) {
-        $namaPenera = 'Pak Rizqi';
-    } elseif (str_contains($nama, 'candra')) {
-        $namaPenera = 'Pak Candra';
-    } else {
-        $namaPenera = 'Pak Rizqi';
-    }
-
-    // 🧩 Ambil atau buat record penera
-    $penera = PeneraTugas::firstOrNew([
-        'surat_tugas_id' => $id,
-        'nama_penera' => $namaPenera,
-    ]);
-
-    // ✅ Simpan hanya jika field diisi (biar tidak ketimpa null)
-    for ($i = 1; $i <= 10; $i++) {
-        $key = "realisasi_tgl_b{$i}";
-        if ($request->filled($key)) {
-            $penera->$key = $request->input($key);
-        }
-    }
-
-    // ✅ Simpan N/L (prefix tiap penera)
-    $mapPrefix = [
-        'Pak Candra' => 'c',
-        'Pak Rizqi'  => 'r',
-        'Pak Rino'   => 'd',
-    ];
-    $prefix = $mapPrefix[$namaPenera] ?? null;
-
-    if ($prefix) {
-        for ($i = 1; $i <= 10; $i++) {
-            foreach ([1, 2] as $n) {
-                $field = "realisasi_b{$i}_{$prefix}{$n}";
-                if ($request->filled($field)) {
-                    $penera->$field = $request->input($field);
-                }
+    // Simpan penera baru
+    if ($request->has('penera')) {
+        foreach ($request->penera as $p) {
+            if (!empty($p['nama_penera'])) {
+                PeneraTugas::create([
+                    'surat_tugas_id' => $surat->id,
+                    'nama_penera'    => $p['nama_penera'],
+                    'nip'            => $p['nip'] ?? null,
+                ]);
             }
         }
     }
 
-    // ✅ Update catatan dan bagian realisasi umum hanya jika ada isinya
-    foreach (['catatan', 'realisasi_jam_orang', 'realisasi_mulai', 'realisasi_selesai'] as $field) {
-        if ($request->filled($field)) {
-            $penera->$field = $request->input($field);
-        }
-    }
-
-    // ✅ Isi NIP otomatis
-    $nipMap = [
-        'Pak Candra' => '105184526',
-        'Pak Rizqi'  => '022106772',
-        'Pak Rino'   => '221017000',
-    ];
-    $penera->nip = $nipMap[$namaPenera] ?? '-';
-
-    // 💾 Simpan data
-    $penera->save();
-
-    return redirect()
-        ->route('surat_tugas.show', $id)
-        ->with('msg', "✅ Data realisasi untuk {$namaPenera} berhasil diperbarui tanpa menghapus data lain.");
+    return redirect()->route('surat_tugas.show', $surat->id)
+             ->with('msg', 'Data berhasil disimpan');
 }
 
 
-public function preview(Request $request, $id)
+    public function realisasiUpdate(Request $request, $id)
 {
-    $surat = SuratTugas::findOrFail($id);
+    // PASTIKAN ADA DATA PENERA
+    if ($request->has('penera_data')) {
 
-    // Ambil semua penera untuk surat ini
-    $peneraTugas = \App\Models\PeneraTugas::where('surat_tugas_id', $id)->get();
+        foreach ($request->penera_data as $peneraId => $values) {
 
-    // Mapping NIP agar tetap muncul walau NULL
-    $nipMap = [
-        'Pak Candra' => '105184526',
-        'Pak Rizqi'  => '022106772',
-        'Pak Rino'   => '221017000',
-        'Penera Rino' => '221017000',
-    ];
+            $p = PeneraTugas::find($peneraId);
 
-    foreach ($peneraTugas as $p) {
-        if (empty($p->nip)) {
-            $p->nip = $nipMap[$p->nama_penera] ?? '-';
+            if ($p) {
+
+                // update realisasi b1 - b10 (N & L)
+                for ($i = 1; $i <= 10; $i++) {
+                    // N dan L
+                    $p->{"realisasi_b{$i}_n"} = $values["realisasi_b{$i}_n"] ?? null;
+                    $p->{"realisasi_b{$i}_l"} = $values["realisasi_b{$i}_l"] ?? null;
+
+                    // TAMBAHKAN INI (TANGGAL B1–B10)
+                    $p->{"realisasi_tgl_b{$i}"} = $values["realisasi_tgl_b{$i}"] ?? null;
+                }
+
+                // FIELD UMUM
+                $p->catatan = $request->catatan ?? null;
+                $p->realisasi_mulai = $request->realisasi_mulai ?? null;
+                $p->realisasi_selesai = $request->realisasi_selesai ?? null;
+                $p->realisasi_jam_orang = $request->realisasi_jam_orang ?? null;
+
+                $p->save();
+            }
         }
     }
 
-    // 🧠 Cek apakah ada parameter download
-    if ($request->query('download') === 'true') {
-        // ✅ Generate PDF pakai DomPDF
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('surat_tugas.preview', compact('surat', 'peneraTugas'))
-            ->setPaper([0, 0, 595.28, 842], 'portrait'); // A4 ukuran vertikal
-
-        // ✅ Kembalikan file download
-        return $pdf->download('Surat_Tugas_' . ($surat->nomor_pesanan ?? $surat->id) . '.pdf');
-    }
-
-    // Kalau tidak ada ?download=true → tampilkan preview biasa
-    return view('surat_tugas.preview', compact('surat', 'peneraTugas'));
+    return back()->with('msg', 'Realisasi berhasil diperbarui untuk semua penera.');
 }
 
-
-        public function downloadPdf($id)
+    public function preview(Request $request, $id)
     {
-        $surat = SuratTugas::with('peneras')->findOrFail($id);
-        $peneraTugas = $surat->peneras;
+        $surat = SuratTugas::findOrFail($id);
+        $peneraTugas = PeneraTugas::where('surat_tugas_id', $id)->get();
 
-        // ✅ gunakan view yang sama dengan preview
-        $pdf = Pdf::loadView('surat_tugas.preview', compact('surat', 'peneraTugas'))
-            ->setPaper([0, 0, 595.28, 420.94], 'landscape');
+        if ($request->query('download') === 'true') {
+            $pdf = Pdf::loadView('surat_tugas.preview', compact('surat', 'peneraTugas'))
+                ->setPaper([0, 0, 595.28, 842], 'portrait');
 
-        // download file dengan nama rapi
-        return $pdf->download('Surat_Tugas_' . ($surat->nomor_pesanan ?? $surat->id) . '.pdf');
+            return $pdf->download('Surat_Tugas_' . ($surat->nomor_pesanan ?? $surat->id) . '.pdf');
+        }
+
+        return view('surat_tugas.preview', compact('surat', 'peneraTugas'));
     }
 
     public function destroy($id)
     {
-        $surat = SuratTugas::findOrFail($id);
-        $surat->delete();
-
+        SuratTugas::findOrFail($id)->delete();
         return redirect()->route('surat_tugas.index')->with('msg', 'Surat tugas dihapus.');
     }
 }
