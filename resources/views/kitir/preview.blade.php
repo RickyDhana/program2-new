@@ -87,7 +87,6 @@
 
 <body class="bg-gray-100">
 
-    {{-- Layout utama --}}
     <div class="max-w-7xl mx-auto p-6 sm:p-10">
 
         <div class="bg-white shadow-lg rounded-lg p-8">

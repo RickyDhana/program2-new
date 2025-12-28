@@ -1,10 +1,8 @@
 @extends('layouts.app')
 
-{{-- Asumsi: layouts.app Anda sudah memuat Tailwind CSS --}}
 
 @section('content')
 
-{{-- Style tambahan untuk media print, agar tombol tidak ikut ter-print --}}
 <style>
     @media print {
         .no-print {
